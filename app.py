@@ -5,7 +5,8 @@
 #
 # Try it from the terminal:
 #   python app.py "Can I get accessible housing?"   one question, also shows the passages found
-#   python app.py                                   chat mode: remembers earlier questions,
+#   python app.py                                   opens the Gradio chat window
+#   python app.py --cli                             chat in the terminal: remembers earlier questions,
 #                                                   type  /file path/to/letter.pdf  to attach a file
 # Needs GEMINI_API_KEY: on a laptop in .env (copy .env.example), in Colab Secrets, or in
 # Hugging Face Space Secrets. Never in code.
@@ -110,7 +111,7 @@ def make_search_query(question, history, file_parts, client):
     earlier messages, (b) search our English documents when a student writes in another
     language, and (c) search for what's inside an attached file.
     Returns "" when there's nothing to look up (e.g. "hi", "who are you?")."""
-    recent = "\n".join(f"{m['role']}: {m['content']}" for m in history[-6:])
+    recent = "\n".join(f"{m['role']}: {message_text(m.get('content'))}" for m in history[-6:])
     instructions = f"""Conversation so far:
 {recent or "(none)"}
 
@@ -189,14 +190,35 @@ Resource directory (official pages):
 {{directory}}"""
 
 
+def message_text(content):
+    """Pull the text out of a chat message. Gradio 6 gives a list of blocks like
+    [{"type": "text", "text": "..."}, {"type": "file", ...}]; older code gives a plain string."""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, dict):
+        content = [content]
+    if isinstance(content, (list, tuple)):
+        texts = []
+        for block in content:
+            if isinstance(block, str):
+                texts.append(block)
+            elif isinstance(block, dict) and block.get("type", "text") == "text" and block.get("text"):
+                texts.append(block["text"])
+            elif isinstance(block, dict) and block.get("type") == "file":
+                name = Path(str((block.get("file") or {}).get("path", "file"))).name
+                texts.append(f"[attached: {name}]")
+        return "\n".join(texts)
+    return ""  # images/components shown in the chat window carry no text
+
+
 def to_gemini_history(history):
-    """Gradio-style [{"role": "user"|"assistant", "content": text}] -> Gemini contents."""
+    """Chat history [{"role": "user"|"assistant", "content": ...}] -> Gemini contents."""
     from google.genai import types
     contents = []
     for m in history[-HISTORY_TURNS:]:
-        text = m.get("content")
-        if not isinstance(text, str) or not text.strip():
-            continue  # skip non-text items (e.g. file previews in a chat window)
+        text = message_text(m.get("content"))
+        if not text.strip():
+            continue
         role = "model" if m.get("role") == "assistant" else "user"
         contents.append(types.Content(role=role, parts=[types.Part.from_text(text=text)]))
     return contents
@@ -233,8 +255,47 @@ Student's message: {question or "(see attached file)"}"""
     return {"answer": (response.text or "").strip(), "sources": list_sources(passages)}
 
 
-# Step 7: Gradio chat window (Engineer 3) goes here; it should call
-#   answer(message, history, files)
+# ---------------------------------------------------------------------------
+# Step 7: Gradio chat window (Engineer 3)
+# ---------------------------------------------------------------------------
+def chat_response(message, history):
+    """Called by Gradio for each message. With multimodal=True, message is
+    {"text": "...", "files": [paths]}; history is the earlier messages."""
+    text = message.get("text", "") if isinstance(message, dict) else message
+    files = message.get("files", []) if isinstance(message, dict) else []
+    try:
+        result = answer(text, history, files)
+    except ValueError as e:  # e.g. unsupported or too-large file
+        return f"Sorry, I couldn't read that file: {e}"
+    response = result["answer"]
+    if result["sources"]:
+        response += "\n\n**Retrieved Sources:**\n"
+        for title, link in result["sources"]:
+            response += f"\n- [{title}]({link})"
+    return response
+
+
+def build_demo():
+    import gradio as gr
+    return gr.ChatInterface(
+        fn=chat_response,
+        multimodal=True,  # lets students attach images, PDFs and .txt files
+        textbox=gr.MultimodalTextbox(
+            file_types=["image", ".pdf", ".txt"], file_count="multiple",
+            placeholder="Ask about SDC accommodations, or attach a file…",
+        ),
+        title="AggieAccess",
+        description=(
+            "Your UC Davis Student Disability Center "
+            "accommodations and accessibility assistant. "
+            "Please do not enter medical or personal information."),
+        examples=[
+            "How do I register with the SDC?",
+            "How can I request exam accommodations?",
+            "Can I get accessible housing?",
+            "What accessibility resources does UC Davis offer?",
+        ],
+    )
 
 
 
@@ -288,7 +349,10 @@ def chat_loop():
 if __name__ == "__main__":
     key = os.environ.get("GEMINI_API_KEY", "")
     has_key = key and key != "paste-your-key-here"
-    if len(sys.argv) == 1:
+    if len(sys.argv) == 1:      # python app.py         -> Gradio chat window
+        build_demo().launch()
+        raise SystemExit
+    if sys.argv[1:] == ["--cli"]:  # python app.py --cli -> chat in the terminal
         if not has_key:
             raise SystemExit("Put your GEMINI_API_KEY in .env to chat.")
         chat_loop()
