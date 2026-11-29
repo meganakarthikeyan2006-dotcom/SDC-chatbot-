@@ -503,8 +503,8 @@ def build_demo():
             fn=chat_response,
             multimodal=True,  # lets students attach images, PDFs and .txt files
             chatbot=gr.Chatbot(
-                height=260,
-                autoscroll=False,
+                height=520,       # tall enough to read a full answer
+                autoscroll=True,  # jump to each new answer, so follow-up questions are visible
                 elem_id="aggie-chat",
                 label="AggieAccess Assistant",
             ),
@@ -545,8 +545,13 @@ def build_demo():
     return demo
 
 
+# Always use dark mode: the navy/gold design is unreadable in light mode.
+FORCE_DARK_JS = "() => { document.body.classList.add('dark'); }"
+
+
 def launch_demo():
-    build_demo().launch(theme=build_theme(), css=CUSTOM_CSS, allowed_paths=["campus.jpg"])
+    build_demo().launch(theme=build_theme(), css=CUSTOM_CSS, js=FORCE_DARK_JS,
+                        allowed_paths=["campus.jpg"])
 
 
 # ---------------------------------------------------------------------------
