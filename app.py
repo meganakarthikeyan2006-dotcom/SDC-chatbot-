@@ -455,6 +455,56 @@ footer {
         grid-template-columns: 1fr !important;
     }
 }
+
+#aggie-chat {
+    margin-bottom: 0 !important;
+}
+
+#aggie-input {
+    margin-top: 0 !important;
+    margin-bottom: 0 !important;
+    padding: 4px !important;
+}
+
+#aggie-chat .examples {
+    gap: 6px !important;
+    margin: 0 !important;
+    padding: 4px !important;
+}
+
+.gradio-container .gap {
+    gap: 6px !important;
+}
+
+#privacy {
+    margin-top: 0 !important;
+}
+
+#aggie-input textarea::placeholder {
+    color: #B5C8DE !important;
+    opacity: 1 !important;
+}
+
+
+#aggie-input .loading,
+#aggie-input .loading-status,
+#aggie-input .progress,
+#aggie-input .generating {
+    display: none !important;
+}
+
+
+#aggie-input .wrap > .loading,
+#aggie-input .loading,
+#aggie-input .loading-status,
+#aggie-input .progress,
+#aggie-input .generating,
+#aggie-input .eta-bar,
+#aggie-input .status-tracker,
+#aggie-input .pending {
+    display: none !important;
+}
+
 """
 
 
@@ -503,8 +553,8 @@ def build_demo():
             fn=chat_response,
             multimodal=True,  # lets students attach images, PDFs and .txt files
             chatbot=gr.Chatbot(
-                height=520,       # tall enough to read a full answer
-                autoscroll=True,  # jump to each new answer, so follow-up questions are visible
+                height=250,       # tall enough to read a full answer
+                autoscroll=False,  # jump to each new answer, so follow-up questions are visible
                 elem_id="aggie-chat",
                 label="AggieAccess Assistant",
             ),
@@ -526,7 +576,7 @@ def build_demo():
 
         # After the chat is cleared, make sure the input box is empty and usable again.
         chat_interface.chatbot.clear(
-            fn=lambda: gr.update(value=EMPTY_INPUT, interactive=True),
+            fn=lambda: gr.update(value=EMPTY_INPUT, interactive=True, placeholder="Ask AggieAccess a question, or attach a file..."),
             inputs=None,
             outputs=chat_interface.textbox,
             queue=False,
@@ -549,8 +599,10 @@ def build_demo():
 FORCE_DARK_JS = "() => { document.body.classList.add('dark'); }"
 
 
+PLACEHOLDER_JS = '\n() => {\n    const restorePlaceholder = () => {\n        const input = document.querySelector("#aggie-input textarea");\n        if (input && !input.placeholder) {\n            input.placeholder =\n                "Ask AggieAccess a question, or attach a file...";\n        }\n    };\n\n    setInterval(restorePlaceholder, 300);\n}\n'
+
 def launch_demo():
-    build_demo().launch(theme=build_theme(), css=CUSTOM_CSS, js=FORCE_DARK_JS,
+    build_demo().launch(theme=build_theme(), css=CUSTOM_CSS, js="() => { (" + FORCE_DARK_JS + ")(); (" + PLACEHOLDER_JS + ")(); }",
                         allowed_paths=["campus.jpg"])
 
 
